@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theo dõi script</title>
+<style>
+:root{--bg:#eef3f6;--card:#fff;--ink:#12303d;--mute:#6b8591;--line:#d5e1e7;--on:#1f9d6b;--off:#b8c5cc;--sea:#0e5a7a}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1a22;--card:#122733;--ink:#e3f0f5;--mute:#8aa6b3;--line:#1f3a49;--off:#43606e;--sea:#6cc4e4}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:16px;max-width:720px;margin-inline:auto}
+header{display:flex;justify-content:space-between;align-items:baseline;margin:8px 0 16px}
+h1{font-size:1.3rem;margin:0}
+#count{color:var(--mute);font-size:.9rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.name{font-weight:650;font-size:1.05rem;word-break:break-all}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--off);margin-right:8px}
+.on .dot{background:var(--on)}
+.sea{color:var(--sea);font-weight:600;white-space:nowrap}
+.time{font-variant-numeric:tabular-nums;font-size:1.6rem;font-weight:600;margin:6px 0}
+.off .time{color:var(--mute)}
+.job{font:.78rem ui-monospace,monospace;color:var(--mute);word-break:break-all;cursor:pointer}
+.status{font-size:.8rem;color:var(--mute)}
+#empty,#err{color:var(--mute);text-align:center;padding:32px 0}
+#err{color:#c0392b}
+</style>
+</head>
+<body>
+<header><h1>Theo dõi script</h1><span id="count"></span></header>
+<div id="list"></div>
+<div id="empty" hidden>Chưa có phiên nào. Chạy script để bắt đầu.</div>
+<div id="err" hidden></div>
+
+<script>
+// Dán link Firebase Realtime Database của bạn (không có dấu / ở cuối)
+const DB_URL = "https://thinhtg2-3551d-default-rtdb.asia-southeast1.firebasedatabase.app";
+const ONLINE_MS = 40000;   // quá 40s không báo tin = offline
+const POLL_MS = 3000;
+
+let sessions = {};
+const list = document.getElementById("list");
+const $ = id => document.getElementById(id);
+
+function fmt(ms){
+  const s = Math.max(0, Math.floor(ms/1000));
+  const h = String(Math.floor(s/3600)).padStart(2,"0");
+  const m = String(Math.floor(s%3600/60)).padStart(2,"0");
+  const x = String(s%60).padStart(2,"0");
+  return h+":"+m+":"+x;
+}
+
+async function load(){
+  try{
+    const r = await fetch(DB_URL+"/sessions.json", {cache:"no-store"});
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    sessions = (await r.json()) || {};
+    $("err").hidden = true;
+  }catch(e){
+    $("err").hidden = false;
+    $("err").textContent = "Không đọc được dữ liệu: "+e.message+". Kiểm tra DB_URL và rules.";
+  }
+  render();
+}
+
+function render(){
+  const now = Date.now();
+  const rows = Object.values(sessions).sort((a,b)=>(b.lastSeen||0)-(a.lastSeen||0));
+  $("empty").hidden = rows.length>0;
+  let online = 0;
+  list.textContent = "";
+  for(const s of rows){
+    const isOn = now - (s.lastSeen||0) < ONLINE_MS;
+    if(isOn) online++;
+    const end = isOn ? now : s.lastSeen;
+    const card = document.createElement("div");
+    card.className = "card "+(isOn?"on":"off");
+    const top = document.createElement("div"); top.className="top";
+    const name = document.createElement("div"); name.className="name";
+    const dot = document.createElement("span"); dot.className="dot";
+    name.append(dot, s.username||"?");
+    const sea = document.createElement("div"); sea.className="sea";
+    sea.textContent = s.sea ? "Sea "+s.sea : "Sea ?";
+    top.append(name, sea);
+    const time = document.createElement("div"); time.className="time";
+    time.textContent = fmt(end - (s.startedAt||end));
+    const job = document.createElement("div"); job.className="job";
+    job.textContent = s.jobId||"";
+    job.title = "Chạm để copy";
+    job.onclick = ()=>navigator.clipboard && navigator.clipboard.writeText(s.jobId||"");
+    const st = document.createElement("div"); st.className="status";
+    st.textContent = isOn ? "Đang chạy" : "Offline";
+    card.append(top, time, job, st);
+    list.append(card);
+  }
+  $("count").textContent = rows.length ? online+"/"+rows.length+" đang chạy" : "";
+}
+
+load();
+setInterval(load, POLL_MS);
+setInterval(render, 1000);   // đồng hồ chạy từng giây
+</script>
+</body>
+</html>
